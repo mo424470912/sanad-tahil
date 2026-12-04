@@ -485,10 +485,11 @@ function loginScreen(msg) {
   $('hCourse').textContent = D.course; $('hTeacher').textContent = D.teacher ? 'المعلّم: ' + D.teacher : '';
   $('net').textContent = ''; $('syncSt').textContent = '';
   let body;
+  const showPw = `<label class="row" style="margin:10px 0 0;color:var(--tx)"><input type="checkbox" style="width:20px;height:20px" onchange="document.querySelectorAll('#lgP1,#lgP2').forEach(e=>e.type=this.checked?'text':'password')"> إظهار كلمة السر</label>`;
   if (loginTab === 'teacher') {
     body = D.passHash
-      ? `<p class="mut">أدخل كلمة سر المعلّم.</p><label>كلمة السر</label><input id="lgP1" type="password" autocomplete="current-password">`
-      : `<p class="mut">أول استخدام: اختر كلمة سر للمعلّم (8 أحرف على الأقل).</p><label>كلمة السر الجديدة</label><input id="lgP1" type="password"><label>أعد كتابتها</label><input id="lgP2" type="password">`;
+      ? `<p class="mut">أدخل كلمة سر المعلّم.</p><label>كلمة السر</label><input id="lgP1" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false">${showPw}`
+      : `<p class="mut">أول استخدام: اختر كلمة سر للمعلّم (8 أحرف على الأقل).</p><label>كلمة السر الجديدة</label><input id="lgP1" type="password" autocapitalize="off" autocorrect="off" spellcheck="false"><label>أعد كتابتها</label><input id="lgP2" type="password" autocapitalize="off" autocorrect="off" spellcheck="false">${showPw}`;
     body += `${msg ? `<div class="err">${msg}</div>` : ''}<div style="margin-top:14px"><button class="p" style="width:100%" onclick="teacherLogin()">دخول كمعلّم</button></div>`;
   } else {
     if (NAMES === null) { NAMES = undefined; loadNames(); }
@@ -502,7 +503,8 @@ function loginScreen(msg) {
     <div class="seg"><button class="${loginTab === 'student' ? 'on' : ''}" onclick="loginTab='student';loginScreen()">طالب</button><button class="${loginTab === 'teacher' ? 'on' : ''}" onclick="loginTab='teacher';loginScreen()">معلّم</button></div>${body}</div>
     <div class="card"><h2>الصلاحيات</h2>
     <p><b style="color:var(--g)">المعلّم</b> تسجيل الحضور والغياب والملاحظات، ومؤقّت القراءة، وإدارة الطلاب، وتقارير PDF.</p>
-    <p><b style="color:var(--g)">الطالب</b> عرض حضوره وملاحظاته وتصدير ملف PDF خاص به، دون أي تعديل.</p></div>`;
+    <p><b style="color:var(--g)">الطالب</b> عرض حضوره وملاحظاته وتصدير ملف PDF خاص به، دون أي تعديل.</p></div>
+    <p class="mut" style="text-align:center">الإصدار 10</p>`;
 }
 async function teacherLogin() {
   const p1 = $('lgP1').value;
@@ -511,7 +513,17 @@ async function teacherLogin() {
     if (p1 !== $('lgP2').value) return loginScreen('كلمتا السر غير متطابقتين');
     if (navigator.onLine) { try { await fbSignIn(p1); } catch (e) { return loginScreen('كلمة السر لا تطابق كلمة سر حساب Firebase الخاص بالمعلّم'); } }
     D.passHash = await sha(p1);
-  } else if (await sha(p1) !== D.passHash) return loginScreen('كلمة السر غير صحيحة');
+  } else {
+    const t = p1.trim(); let used = null;
+    if (await sha(p1) === D.passHash) used = p1;
+    else if (t && await sha(t) === D.passHash) used = t;
+    if (used === null && navigator.onLine) {           // كلمة سر حساب Firebase هي المرجع
+      for (const c of (t === p1 ? [p1] : [p1, t])) { try { await fbSignIn(c); used = c; D.passHash = await sha(c); break; } catch (e) { } }
+    }
+    if (used === null) return loginScreen('كلمة السر غير صحيحة' + (navigator.onLine ? '' : ' (إن نسيتها، اتصل بالإنترنت وجرّب كلمة سر حساب Firebase)'));
+    D.fbPass = used; save(false);
+    ROLE = 'teacher'; localStorage.setItem('tahil-role', 'teacher'); return startTeacher();
+  }
   D.fbPass = p1; save(false);
   ROLE = 'teacher'; localStorage.setItem('tahil-role', 'teacher'); startTeacher();
 }
@@ -583,7 +595,11 @@ async function studentSync() {
 }
 
 /* ---------- التشغيل ---------- */
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+if ('serviceWorker' in navigator) {
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded || !navigator.serviceWorker.controller) return; reloaded = true; if (!T.running) location.reload(); });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => { });
+}
 applyTheme();
 if (!D.fbUrl) D.fbUrl = DEFAULT_DB;
 if (ROLE === 'teacher' && D.passHash) startTeacher();
