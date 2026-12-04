@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#115e59">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
 <title>تأهيل السند</title>
 <style>
 :root{--g:#115e59;--g2:#167a73;--gold:#c98b27;--bg:#f1f4f3;--card:#fff;--tx:#12302d;--mut:#5b6f6c;--ln:#d9e2e0;--in:#f1f3f2;--ok:#dcf1e6;--okt:#15693f;--bad:#fbe1e4;--badt:#a3202f;--late:#faebcb;--latet:#7a4a07;--exc:#e1e6fa;--exct:#2a3a96}
@@ -84,6 +84,34 @@ html.dark .seg{background:#1f3331}
 #printArea table{width:100%;border-collapse:collapse}#printArea th,#printArea td{border:1px solid #999;padding:6px 8px;text-align:right}
 @media print{nav,header .bar,.toast,button,.seg{display:none!important}body{background:#fff;padding:0}
 body.printing main,body.printing header{display:none!important}body.printing #printArea{display:block}}
+
+/* ---- تقرير الطالب (A4) ---- */
+#printArea.rpt{padding:0;background:#fff}
+.rp{position:relative;width:210mm;height:297mm;overflow:hidden;background:#fff;color:#12302d;font-family:"Tj",system-ui,Tahoma,Arial,sans-serif;font-weight:500;direction:rtl;page-break-after:always;break-after:page;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.rp:last-child{page-break-after:auto;break-after:auto}
+.rp-h{position:relative;overflow:hidden;background:linear-gradient(135deg,#0d4a46,#167a73);color:#fff;padding:50px 56px 38px;border-bottom:5px solid transparent;border-image:linear-gradient(90deg,#c98b27,#e6bd5c,#c98b27) 1}
+.rp-h .orn{left:-110px;top:-100px;width:250px;height:250px;position:absolute;opacity:.4}
+.rp-h>*:not(.orn){position:relative}
+.rp-k{font-size:17px;color:rgba(255,255,255,.78);line-height:1.5}
+.rp-t{font-family:"Ruqaa","Tj",serif;font-weight:700;font-size:44px;line-height:1.55;margin:4px 0 12px}
+.rp-n{display:inline-block;font-family:"Ruqaa","Tj",serif;font-weight:700;font-size:27px;line-height:1.5;padding:6px 30px;border-radius:99px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3)}
+.rp-b{padding:0 56px}
+.rp-m{display:flex;gap:32px;padding:30px 0 20px;font-size:15px;color:#5b6f6c}
+.rp-s{display:flex;gap:14px;margin-bottom:26px}
+.rp-s div{flex:1;height:99px;border-radius:18px;text-align:center;display:flex;flex-direction:column;justify-content:center;font-size:14px;line-height:1.5}
+.rp-s b{font-size:40px;font-weight:800;line-height:1.25}
+.rp-th,.rp-r{display:grid;grid-template-columns:177px 1fr 147px;column-gap:0;align-items:start}
+.rp-th{background:#115e59;color:#fff;border-radius:12px;height:38px;align-items:center;padding:0 18px;font-weight:700;font-size:15px}
+.rp-r{padding:14px 18px;border-bottom:1px solid #e3eae8;break-inside:avoid}
+.rp-r.alt{background:#f5f8f7}
+.rp-r b{font-size:17px;font-weight:700;display:block;line-height:1.5}
+.rp-w{font-size:13px;color:#5b6f6c;line-height:1.5}
+.rp-tn{background:#fdf4dc;border:1px solid #ecd28a;border-radius:10px;padding:8px 12px;margin:6px 0 6px;color:#3b2a06;font-size:15px;line-height:1.55}
+.rp-tn span{display:block;font-size:13px;font-weight:700;color:#8a5a0b}
+.rp-tag{display:inline-block;border-radius:99px;padding:2px 18px;font-size:15px;border:1px solid}
+.rp-f{position:absolute;right:56px;left:56px;bottom:30px;border-top:2px solid #c98b27;padding-top:12px;display:flex;justify-content:space-between;font-size:13px;color:#5b6f6c}
+.rp-meas{position:absolute;left:-9999px;top:0;visibility:hidden}
+@page{size:A4;margin:0}
 #clock.done{font-size:34px;color:var(--badt);text-align:center;line-height:1.4;padding:0 22px;direction:rtl;font-family:"Ruqaa","Tj",serif}
 @keyframes pop{0%{transform:scale(.8);opacity:0}100%{transform:scale(1);opacity:1}}#clock.done{animation:pop .4s ease}
 </style>
@@ -386,7 +414,7 @@ function vStudents() {
   ${D.students.map(st => `<div class="card"><div class="row"><div class="grow"><label style="margin-top:0">الاسم</label><input value="${esc(st.name)}" onchange="renameStu('${st.id}',this.value)"></div>
     <div style="width:110px"><label style="margin-top:0">الرمز</label><input value="${st.code}" readonly></div></div>
     <div class="row sp" style="margin-top:12px"><span class="mut">الحضور ${stuPct(st.id)}%</span>
-    <div class="row"><button class="s" onclick="copyLogin('${st.id}')">نسخ بيانات الدخول</button><button class="s" onclick="delStu('${st.id}')">🗑</button></div></div></div>`).join('')}
+    <div class="row"><button class="s" onclick="copyLogin('${st.id}')">نسخ بيانات الدخول</button><button class="s" onclick="shareLogin('${st.id}')">↗ مشاركة</button><button class="s" onclick="delStu('${st.id}')">🗑</button></div></div></div>`).join('')}
   <div class="card"><h2>بيانات الدورة</h2>
     <label>اسم الدورة</label><input value="${esc(D.course)}" onchange="D.course=this.value;save();updateStatus()">
     <label>اسم المعلّم</label><input value="${esc(D.teacher)}" onchange="D.teacher=this.value;save();updateStatus()"></div>
@@ -416,6 +444,13 @@ function copyLogin(id) {
   const st = stuById(id);
   copyText(`الرابط: ${studentLink()}\nالاسم: ${st.name}\nالرمز: ${st.code}`, 'تم نسخ بيانات الدخول');
 }
+async function shareLogin(id) {
+  const st = stuById(id);
+  const text = `السلام عليكم ورحمة الله\nأخي ${st.name}، هذه بيانات دخولك لمتابعة ${D.course}:\n\nالرابط: ${studentLink()}\nالاسم: ${st.name}\nالرمز: ${st.code}`;
+  if (navigator.share) {
+    try { await navigator.share({ title: D.course, text }); } catch (e) { if (e && e.name !== 'AbortError') copyText(text, 'تعذّرت المشاركة، تم نسخ البيانات'); }
+  } else window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+}
 function exportReport() {
   const rows = D.students.map(st => { const c = { p: 0, a: 0, l: 0, e: 0 }; D.sessions.forEach(s => c[att(s, st.id)]++);
     return `<tr><td>${esc(st.name)}</td><td>${c.p}</td><td>${c.a}</td><td>${c.l}</td><td>${c.e}</td><td>${stuPct(st.id)}%</td></tr>`; }).join('');
@@ -428,12 +463,57 @@ function printHTML(html) {
   setTimeout(() => document.body.classList.remove('printing'), 800);
 }
 
+
+/* --- تقرير الطالب PDF --- */
+let curReport = null;
+const RPC = { p: ['#dcf1e6', '#15693f', '#9fd3b8'], a: ['#fbe1e4', '#a3202f', '#eeaab3'], l: ['#faebcb', '#7a4a07', '#e6c680'], e: ['#e1e6fa', '#2a3a96', '#aab6ea'] };
+const ORN = document.querySelector('header svg.orn') ? document.querySelector('header svg.orn').outerHTML : '';
+function rptHead(d) {
+  const cn = d.counts, t = dparts(today()), box = (k, n) => `<div style="background:${RPC[k][0]};color:${RPC[k][1]}"><b>${cn[k]}</b>${n}</div>`;
+  return `<div class="rp-h">${ORN}<div class="rp-k">تقرير متابعة الطالب</div><div class="rp-t">${esc(d.course || '')}</div><div class="rp-n">${esc(d.name)}</div></div>
+  <div class="rp-b"><div class="rp-m"><span>تاريخ الإصدار: ${t.d} ${t.m} ${t.y}</span><span>عدد الجلسات: ${(d.sessions || []).length}</span></div>
+  <div class="rp-s"><div style="background:#e8eeed;border:1px solid #d3dedb;color:#12302d"><b>${d.pct}%</b>نسبة الحضور</div>${box('p', 'حاضر')}${box('a', 'غائب')}${box('l', 'متأخر')}${box('e', 'بعذر')}</div>`;
+}
+const RPTH = `<div class="rp-th"><span>الجلسة</span><span>الملاحظات</span><span>الحالة</span></div>`;
+function rptRow(s, i) {
+  const p = dparts(s.date), c = RPC[s.st] || RPC.p;
+  return `<div class="rp-r ${i % 2 ? 'alt' : ''}"><div><b>${p.d} ${p.m} ${p.y}</b><div class="rp-w">${p.w}</div></div>
+    <div>${s.topic ? `<b>${esc(s.topic)}</b>` : ''}${s.note ? `<div class="rp-tn"><span>ملاحظة المعلّم</span>${esc(s.note)}</div>` : ''}${s.notes ? `<div class="rp-w">ملاحظات الجلسة: ${esc(s.notes)}</div>` : ''}</div>
+    <div><span class="rp-tag" style="background:${c[0]};color:${c[1]};border-color:${c[2]}">${ST[s.st] || ST.p}</span>${s.read ? `<div class="rp-w" style="margin-top:4px">وقت القراءة ${mmss(s.read)}</div>` : ''}</div></div>`;
+}
+async function printReport() {
+  const d = curReport; if (!d) return;
+  try { await Promise.all([document.fonts.load('700 40px Ruqaa', 'تقرير'), ...[400, 500, 700, 800].map(w => document.fonts.load(w + ' 16px Tj', 'تقرير 123'))]); } catch (e) { }
+  const rows = [...(d.sessions || [])].sort((a, b) => a.date.localeCompare(b.date));
+  const LIMIT = 1123 - 57 - 24; // ارتفاع A4 بالبكسل ناقص مساحة التذييل
+  const meas = document.createElement('div'); meas.className = 'rp-meas'; document.body.appendChild(meas);
+  const pages = []; let cur = null;
+  const open = first => { cur = { first, rows: [] }; pages.push(cur); meas.innerHTML = `<div class="rp" style="height:auto;overflow:visible">${first ? rptHead(d) : '<div class="rp-b" style="padding-top:44px">'}${RPTH}</div></div>`; };
+  const root = () => meas.firstElementChild;
+  open(true);
+  rows.forEach((s, i) => {
+    const holder = root().querySelector('.rp-b') || root(); const tmp = document.createElement('div'); tmp.innerHTML = rptRow(s, i); const el = tmp.firstElementChild; holder.appendChild(el);
+    if (root().offsetHeight > LIMIT && cur.rows.length) { holder.removeChild(el); open(false); const h2 = root().querySelector('.rp-b'); h2.appendChild(el); }
+    cur.rows.push([s, i]);
+  });
+  document.body.removeChild(meas);
+  const n = pages.length;
+  const html = pages.map((pg, k) => `<div class="rp">${pg.first ? rptHead(d) : '<div class="rp-b" style="padding-top:44px">'}${RPTH}${pg.rows.map(([s, i]) => rptRow(s, i)).join('')}</div>
+    <div class="rp-f"><span>${esc(d.course || '')}${d.teacher ? '، المعلّم ' + esc(d.teacher) : ''}</span><span>صفحة ${k + 1} من ${n}</span></div></div>`).join('');
+  let el = $('printArea'); if (!el) { el = document.createElement('div'); el.id = 'printArea'; document.body.appendChild(el); }
+  el.className = 'rpt'; el.innerHTML = html; document.body.classList.add('printing');
+  const prevTitle = document.title; document.title = 'تقرير ' + d.name;
+  const done = () => { document.body.classList.remove('printing'); el.className = ''; document.title = prevTitle; removeEventListener('afterprint', done); };
+  addEventListener('afterprint', done); window.print();
+}
+
 /* --- صفحة الطالب --- */
 function vStudent() {
   if (!D.students.length) return `<div class="card"><p class="mut">لا يوجد طلاب بعد.</p></div>`;
   if (!viewStudent || !stuById(viewStudent)) viewStudent = D.students[0].id;
   const st = stuById(viewStudent), c = { p: 0, a: 0, l: 0, e: 0 };
   D.sessions.forEach(s => c[att(s, st.id)]++);
+  curReport = publicView(st);
   const pct = stuPct(st.id), sorted = [...D.sessions].sort((a, b) => b.date.localeCompare(a.date));
   const bx = (k, bg, col) => `<div class="stat" style="background:${bg};color:${col}"><b>${c[k]}</b>${ST[k]}</div>`;
   return `<div class="card"><h3>اعرض صفحة الطالب كما يراها</h3><select onchange="viewStudent=this.value;render()">${D.students.map(x => `<option value="${x.id}" ${x.id === st.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
@@ -441,7 +521,7 @@ function vStudent() {
     <p class="mut" style="text-align:center;margin:4px 0">نسبة الحضور</p>
     <h2 style="font-size:24px">${esc(st.name)}</h2>
     <div class="stats">${bx('p', 'var(--ok)', 'var(--okt)')}${bx('a', 'var(--bad)', 'var(--badt)')}${bx('l', 'var(--late)', 'var(--latet)')}${bx('e', 'var(--exc)', 'var(--exct)')}</div>
-    <button class="p" onclick="window.print()">⬇ تصدير PDF</button></div>
+    <button class="p" onclick="printReport()">⬇ تصدير PDF</button></div>
   <div class="row" style="margin:6px 4px 10px"><h2 style="margin:0">جلسات الدورة</h2><span class="badge">${D.sessions.length}</span></div>
   ${sorted.map(s => { const p = dparts(s.date), a = att(s, st.id), tn = (s.tnotes || {})[st.id], rd = (s.read || {})[st.id];
     return `<div class="card"><div class="sess"><div class="date"><b>${p.d}</b><span>${p.m}</span></div><div class="grow">
@@ -573,6 +653,7 @@ async function studentRefresh(c) {
 function studentPage(c) {
   $('nav').style.display = 'none';
   const d = c.data, cn = d.counts || { p: 0, a: 0, l: 0, e: 0 };
+  d.counts = cn; curReport = d;
   $('hCourse').textContent = d.course || ''; $('hTeacher').textContent = d.teacher ? 'المعلّم: ' + d.teacher : '';
   $('net').textContent = navigator.onLine ? '● متصل' : '○ بدون إنترنت'; $('syncSt').textContent = '';
   const bx = (k, bg, col) => `<div class="stat" style="background:${bg};color:${col}"><b>${cn[k]}</b>${ST[k]}</div>`;
@@ -580,7 +661,7 @@ function studentPage(c) {
   $('app').innerHTML = `<div class="card"><div class="pct" style="background:conic-gradient(#115e59 ${d.pct * 3.6}deg,#d9e2e0 0)"><div>${d.pct}%</div></div>
     <p class="mut" style="text-align:center;margin:4px 0">نسبة الحضور</p><h2 style="font-size:24px">${esc(d.name)}</h2>
     <div class="stats">${bx('p', 'var(--ok)', 'var(--okt)')}${bx('a', 'var(--bad)', 'var(--badt)')}${bx('l', 'var(--late)', 'var(--latet)')}${bx('e', 'var(--exc)', 'var(--exct)')}</div>
-    <div class="row"><button class="p s" onclick="window.print()">⬇ تصدير PDF</button><button class="s" onclick="studentSync()">↻ تحديث</button></div></div>
+    <div class="row"><button class="p s" onclick="printReport()">⬇ تصدير PDF</button><button class="s" onclick="studentSync()">↻ تحديث</button></div></div>
     <div class="row" style="margin:6px 4px 10px"><h2 style="margin:0">جلسات الدورة</h2><span class="badge">${ss.length}</span></div>
     ${ss.map(s => { const p = dparts(s.date);
       return `<div class="card"><div class="sess"><div class="date"><b>${p.d}</b><span>${p.m}</span></div><div class="grow">
