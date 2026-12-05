@@ -73,6 +73,11 @@ nav button i{display:block;font-style:normal;font-size:22px}
 .dot{width:10px;height:10px;border-radius:50%;display:inline-block;margin-inline-end:6px}
 .toast{position:fixed;bottom:96px;left:50%;transform:translateX(-50%);background:#12302d;color:#fff;padding:10px 18px;border-radius:99px;font-size:14px;z-index:9;opacity:0;transition:.3s;pointer-events:none}
 .toast.on{opacity:1}
+.lnk{border:0;background:none;padding:6px 2px;font-size:18px;display:inline-flex;align-items:center;gap:8px;color:var(--tx)}.lnk.g{color:var(--g);font-weight:600;font-size:16px;white-space:nowrap}
+.wb{display:inline-flex;align-items:center;gap:8px;font-size:16px;padding:12px 18px;border-radius:18px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.att2{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:20px}
+.att2 button{padding:18px 4px;font-size:20px;border:2px solid #cfdfdb;background:var(--in);border-radius:22px;color:var(--tx)}
+.att2 button.on{color:#fff;border-color:transparent}.att2 .on.st-p{background:#1f8a54}.att2 .on.st-a{background:#c0334a}.att2 .on.st-l{background:#b97a14}.att2 .on.st-e{background:#3f52c4}
 .hide{display:none}
 .seg{display:flex;background:#e6eded;border-radius:20px;padding:6px;margin:10px 0}
 .seg button{flex:1;border:0;background:none;border-radius:16px;padding:14px;font-size:17px;color:var(--mut)}
@@ -238,10 +243,10 @@ const TABS = [['sessions', '📅', 'الجلسات'], ['timer', '⏱️', 'ال�
 function renderNav() {
   $('nav').innerHTML = TABS.map(t => `<button class="${tab === t[0] ? 'on' : ''}" onclick="go('${t[0]}')"><i>${t[1]}</i>${t[2]}</button>`).join('');
 }
-function go(t) { if (tab === 'timer' && t !== 'timer') { pauseTimer(); clearFin(); } tab = t; render(); scrollTo(0, 0); }
+function go(t) { if (tab === 'timer' && t !== 'timer') { pauseTimer(); clearFin(); } if (t === 'sessions') openSess = null; tab = t; render(); scrollTo(0, 0); }
 function render() {
   renderNav(); updateStatus();
-  const v = { sessions: vSessions, timer: vTimer, students: vStudents, student: vStudent }[tab];
+  const v = { sessions: (tab === 'sessions' && openSess && sessById(openSess)) ? vSessionPage : vSessions, timer: vTimer, students: vStudents, student: vStudent }[tab];
   $('app').innerHTML = v();
   if (tab === 'timer') tickUI();
 }
@@ -266,30 +271,58 @@ function vSessions() {
   for (const s of sorted) {
     const p = dparts(s.date);
     const cnt = D.students.filter(x => ['p', 'l'].includes(att(s, x.id))).length;
-    h += `<div class="card"><div class="sess" onclick="toggleSess('${s.id}')">
+    h += `<div class="card"><div class="sess" onclick="openSession('${s.id}')">
       <div class="date"><b>${p.d}</b><span>${p.m}</span></div>
       <div class="grow"><b>${dfull(s.date)}</b><div class="mut">${esc(s.topic || 'بدون موضوع')}</div>
       <span class="tag st-p" style="margin-top:6px">${cnt} حاضر</span></div></div>`;
-    if (openSess === s.id) {
-      h += `<label>ملاحظات الجلسة</label><input value="${esc(s.notes || '')}" onchange="setSessNote('${s.id}',this.value)">`;
-      if (!D.students.length) h += `<p class="mut">أضف طلابًا من تبويب «الطلاب» أولًا.</p>`;
-      for (const st of D.students) {
-        const a = att(s, st.id);
-        h += `<div style="margin-top:12px;border-top:1px solid var(--ln);padding-top:10px"><b>${esc(st.name)}</b>
-          <div class="att">${Object.keys(ST).map(k => `<button class="${a === k ? 'on st-' + k : ''}" onclick="setAtt('${s.id}','${st.id}','${k}')">${ST[k]}</button>`).join('')}</div>
-          <input style="margin-top:8px;font-size:14px" placeholder="ملاحظة المعلّم لهذا الطالب" value="${esc((s.tnotes || {})[st.id] || '')}" onchange="setTNote('${s.id}','${st.id}',this.value)"></div>`;
-      }
-      h += `<div class="row" style="margin-top:14px"><button class="p s" onclick="timerSess='${s.id}';go('timer')">فتح المؤقّت</button><button class="s" onclick="delSession('${s.id}')">🗑 حذف</button></div>`;
-    }
     h += `</div>`;
   }
   return h;
 }
-function toggleSess(id) { openSess = openSess === id ? null : id; render(); }
+function openSession(id) { openSess = id; render(); scrollTo(0, 0); }
+
+/* --- صفحة الجلسة --- */
+const IC = {
+  back: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7" transform="rotate(180 12 12)"/></svg>',
+  timer: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4M12 14l3-3"/><circle cx="12" cy="14" r="8"/></svg>',
+  all: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 7 17l-5-5M22 10l-7.5 7.5L13 16"/></svg>',
+  down: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+  up: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>',
+  trash: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>'
+};
+let noteOpen = {};
+function vSessionPage() {
+  const s = sessById(openSess), p = dparts(s.date), ex = id => (s.att || {})[id];
+  const c = { p: 0, a: 0, l: 0, e: 0 };
+  D.students.forEach(x => { const v = ex(x.id); if (v && c[v] !== undefined) c[v]++; });
+  let h = `<div class="row sp" style="margin:2px 0 14px"><button class="lnk" onclick="go('sessions')">${IC.back} كل الجلسات</button>
+    <button class="s wb" onclick="timerSess='${s.id}';go('timer')">${IC.timer} مؤقّت هذه الجلسة</button></div>
+  <div class="card"><div class="sess" style="cursor:default"><div class="date"><b>${p.d}</b><span>${p.m}</span></div>
+    <div class="grow"><div style="font-size:24px;font-weight:800">${p.w}</div><div class="mut" style="font-size:18px;margin-top:4px">${p.d} ${p.m} ${p.y}</div></div></div>
+    <div class="row" style="align-items:flex-start;margin-top:6px"><div style="width:42%"><label>التاريخ</label><input type="date" style="font-size:15px;padding:13px 8px" value="${esc(s.date)}" onchange="setSessDate('${s.id}',this.value)"></div>
+    <div class="grow"><label>موضوع الجلسة</label><input value="${esc(s.topic || '')}" onchange="setSessTopic('${s.id}',this.value)"></div></div>
+    <label>ملاحظات عامة على الجلسة</label><textarea placeholder="ما تم شرحه، الواجبات، تنبيهات للجميع" onchange="setSessNote('${s.id}',this.value)">${esc(s.notes || '')}</textarea></div>
+  <div class="row sp" style="margin:18px 4px 12px"><h2 style="margin:0;font-size:26px">الحضور والملاحظات</h2><button class="s wb" onclick="allPresent('${s.id}')">${IC.all} تحضير الجميع</button></div>
+  <div class="row" style="margin:0 4px 14px;gap:8px"><span class="tag st-p">حاضر ${c.p}</span><span class="tag st-a">غائب ${c.a}</span><span class="tag st-l">متأخر ${c.l}</span><span class="tag st-e">بعذر ${c.e}</span><span class="mut" style="font-size:16px;margin-inline-start:4px">من ${D.students.length}</span></div>`;
+  if (!D.students.length) h += `<div class="card"><p class="mut">أضف طلابًا من تبويب «الطلاب» أولًا.</p></div>`;
+  for (const st of D.students) {
+    const a = ex(st.id), tn = (s.tnotes || {})[st.id] || '', open = noteOpen[s.id + st.id] !== undefined ? noteOpen[s.id + st.id] : !!tn;
+    h += `<div class="card"><div class="row sp" style="flex-wrap:nowrap"><b style="font-size:20px">${esc(st.name)}</b>
+      <button class="lnk g" onclick="toggleNote('${s.id}','${st.id}')">إضافة ملاحظة ${open ? IC.up : IC.down}</button></div>
+      <div class="att2">${Object.keys(ST).map(k => `<button class="${a === k ? 'on st-' + k : ''}" onclick="setAtt2('${s.id}','${st.id}','${k}')">${ST[k]}</button>`).join('')}</div>
+      ${open ? `<textarea style="margin-top:14px" placeholder="ملاحظتك على قراءته أو التزامه" onchange="setTNote('${s.id}','${st.id}',this.value)">${esc(tn)}</textarea>` : ''}</div>`;
+  }
+  return h + `<div class="card"><div class="row" style="justify-content:center"><button class="lnk" onclick="delSession('${s.id}')">${IC.trash} حذف الجلسة</button></div></div>`;
+}
+function setSessDate(id, v) { if (v) { sessById(id).date = v; save(); render(); } }
+function setSessTopic(id, v) { sessById(id).topic = v.trim(); save(); }
+function setAtt2(sid, stid, k) { const s = sessById(sid); s.att = s.att || {}; if (s.att[stid] === k) delete s.att[stid]; else s.att[stid] = k; save(); render(); }
+function allPresent(sid) { const s = sessById(sid); s.att = s.att || {}; D.students.forEach(x => s.att[x.id] = 'p'); save(); render(); toast('تم تحضير الجميع'); }
+function toggleNote(sid, stid) { const k = sid + stid, tn = (sessById(sid).tnotes || {})[stid]; noteOpen[k] = !(noteOpen[k] !== undefined ? noteOpen[k] : !!tn); render(); }
 function addSession() {
   const date = $('nsDate').value || today();
   D.sessions.push({ id: uid(), date, topic: $('nsTopic').value.trim(), notes: '', att: {}, tnotes: {}, times: {}, read: {} });
-  save(); toast('تم إنشاء الجلسة'); render();
+  save(); toast('تم إنشاء الجلسة'); openSess = D.sessions[D.sessions.length - 1].id; render(); scrollTo(0, 0);
 }
 function delSession(id) { if (confirm('حذف هذه الجلسة؟')) { D.sessions = D.sessions.filter(s => s.id !== id); openSess = null; save(); render(); } }
 function setSessNote(id, v) { sessById(id).notes = v; save(); }
