@@ -168,7 +168,7 @@ function save(markDirty = true) {
   if (markDirty) D.dirty = true;
   try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) { toast('تعذّر الحفظ: المساحة ممتلئة'); }
   updateStatus();
-  if (markDirty) trySync();
+  if (markDirty) schedSync();
 }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);
@@ -182,36 +182,66 @@ const today = () => { const d = new Date(); return d.getFullYear() + '-' + Strin
 const ST = { p: 'حاضر', a: 'غائب', l: 'متأخر', e: 'بعذر' };
 
 /* ---------- المزامنة مع Firebase (Realtime Database REST) ---------- */
-let syncing = false;
-async function trySync(manual) {
-  if (syncing) return;
-  if (!D.dirty && !manual) return;
+let syncing = false, syncErr = '', ver = 0, syncTimer = null, tokCache = null;
+const asArr = x => Array.isArray(x) ? x.filter(Boolean) : x ? Object.values(x) : [];
+const normSess = s => Object.assign({ notes: '', topic: '', att: {}, tnotes: {}, times: {}, read: {} }, s);
+function schedSync(ms) { clearTimeout(syncTimer); syncTimer = setTimeout(() => trySync(), ms === undefined ? 1200 : ms); }
+async function getTok() {
+  if (tokCache && tokCache.pass === D.fbPass && Date.now() < tokCache.exp) return tokCache.tok;
+  const tok = await fbSignIn(D.fbPass); tokCache = { pass: D.fbPass, tok, exp: Date.now() + 40 * 60000 }; return tok;
+}
+// دمج نسخة السحابة: الأحدث يفوز، وما كُتب محليًا ولم يُرفع يبقى
+function mergeRemote(rem) {
+  const rs = asArr(rem.students), rse = asArr(rem.sessions).map(normSess);
+  if (D.dirty) {
+    const ms = new Map(rs.map(x => [x.id, x])); D.students.forEach(x => ms.set(x.id, x)); D.students = [...ms.values()];
+    const mse = new Map(rse.map(x => [x.id, x])); D.sessions.forEach(x => mse.set(x.id, x)); D.sessions = [...mse.values()];
+  } else { D.students = rs; D.sessions = rse; if (rem.course) D.course = rem.course; if (rem.teacher !== undefined) D.teacher = rem.teacher; }
+  D.remoteAt = rem.updatedAt || 0;
+}
+async function trySync(manual, pull) {
+  if (syncing) { if (D.dirty) schedSync(1500); return; }
+  if (!D.dirty && !manual && !pull) return;
   if (!navigator.onLine) { if (manual) toast('لا يوجد اتصال. ستُرفع البيانات تلقائيًا عند عودة النت'); return; }
-  syncing = true; updateStatus();
-  if (!D.fbPass) { if (manual) toast('سجّل الخروج ثم الدخول بكلمة سر المعلّم'); return; }
+  if (!D.fbPass) { syncErr = 'سجّل الخروج ثم ادخل بكلمة السر لتفعيل الرفع'; updateStatus(); if (manual) toast(syncErr); return; }
   syncing = true; updateStatus();
   try {
     const base = D.fbUrl.replace(/\/+$/, '');
-    // تسجيل دخول المعلّم في Firebase للحصول على صلاحية الكتابة
-    const tok = await fbSignIn(D.fbPass);
-    const q = '?auth=' + encodeURIComponent(tok);
-    // نسخة كاملة للمعلّم
-    const full = { course: D.course, teacher: D.teacher, students: D.students, sessions: D.sessions, updatedAt: Date.now() };
-    let r = await fetch(base + '/course.json' + q, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(full) });
-    if (!r.ok) throw new Error(r.status);
-    // صفحة كل طالب (لا يصل إليها إلا من يعرف الاسم والرمز)
-    const pub = {};
-    for (const st of D.students) pub[await studentKey(st.name, st.code)] = publicView(st);
-    r = await fetch(base + '/pub.json' + q, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pub) });
-    if (!r.ok) throw new Error(r.status);
-    r = await fetch(base + '/names.json' + q, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(D.students.map(s => s.name).sort((a, b) => a.localeCompare(b, 'ar'))) });
-    if (!r.ok) throw new Error(r.status);
-    D.dirty = false; D.lastSync = Date.now();
-    localStorage.setItem(KEY, JSON.stringify(D));
-    if (manual) toast('تم رفع البيانات ✓');
-  } catch (e) { if (manual) toast(e.message === 'auth' ? 'فشل الاتصال بالحساب السحابي: تأكد أن كلمة السر هي نفسها كلمة سر حساب Firebase' : 'فشل الرفع، ستُعاد المحاولة تلقائيًا'); }
+    const tok = await getTok(), q = '?auth=' + encodeURIComponent(tok);
+    // 1) اجلب نسخة السحابة: إن كانت أحدث (من جهاز آخر) ادمجها قبل الرفع
+    let rem = null, pulled = false;
+    try { const r = await fetch(base + '/course.json' + q); if (r.ok) rem = await r.json(); } catch (e) { }
+    if (rem && (rem.updatedAt || 0) > (D.remoteAt || 0)) { mergeRemote(rem); pulled = true; }
+    const v = ver;
+    if (D.dirty || (manual && !rem)) {
+      const stamp = Date.now();
+      const full = { course: D.course, teacher: D.teacher, students: D.students, sessions: D.sessions, updatedAt: stamp };
+      const pub = {};
+      for (const st of D.students) pub[await studentKey(st.name, st.code)] = publicView(st);
+      const names = D.students.map(s => s.name).sort((a, b) => a.localeCompare(b, 'ar'));
+      const put = async (path, body) => { const x = await fetch(base + path + q, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!x.ok) throw new Error('write ' + x.status); };
+      await Promise.all([put('/pub.json', pub), put('/names.json', names)]);
+      await put('/course.json', full);
+      D.remoteAt = stamp; D.lastSync = Date.now();
+      if (ver === v) D.dirty = false; else schedSync(300);   // تغيّر شيء أثناء الرفع: أعد الرفع
+    }
+    syncErr = '';
+    try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) { }
+    if (pulled && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) render();
+    if (manual) toast(pulled ? 'تم تحديث البيانات من السحابة ✓' : 'تم رفع البيانات ✓');
+  } catch (e) {
+    tokCache = null;
+    syncErr = e.message === 'auth' ? 'كلمة السر لا تطابق حساب Firebase' : 'تعذّر الرفع (' + e.message + ')، سيُعاد تلقائيًا';
+    if (manual) toast(syncErr);
+  }
   syncing = false; updateStatus();
 }
+setInterval(() => { if (ROLE === 'teacher' && (D.dirty || document.visibilityState === 'visible')) trySync(false, true); }, 45000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (ROLE === 'teacher') trySync(false, true);
+  else if (ROLE === 'student') { try { const c = JSON.parse(localStorage.getItem(SKEY) || 'null'); if (c) studentRefresh(c).then(studentPage); } catch (e) { } }
+});
 function normName(n) {
   return String(n).replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim().toLowerCase();
 }
@@ -230,11 +260,11 @@ function publicView(st) {
 function updateStatus() {
   if (ROLE !== 'teacher') return;
   $('net').textContent = navigator.onLine ? '● متصل' : '○ بدون إنترنت';
-  $('syncSt').textContent = !D.fbUrl ? 'المزامنة غير مفعّلة' : syncing ? 'جارٍ الرفع…' : D.dirty ? 'بانتظار الرفع' : 'كل شيء مرفوع ✓';
+  $('syncSt').textContent = !D.fbUrl ? 'المزامنة غير مفعّلة' : syncing ? 'جارٍ المزامنة…' : syncErr ? '⚠ ' + syncErr : D.dirty ? 'بانتظار الرفع' : 'كل شيء مرفوع ✓';
   $('hCourse').textContent = D.course;
   $('hTeacher').textContent = D.teacher ? 'المعلّم: ' + D.teacher : '';
 }
-addEventListener('online', () => { updateStatus(); trySync(); });
+addEventListener('online', () => { updateStatus(); trySync(false, true); });
 addEventListener('offline', updateStatus);
 
 /* ---------- الواجهة ---------- */
@@ -438,7 +468,7 @@ function vStudents() {
     <p class="mut">أرسل هذا الرابط مع اسم كل طالب ورمزه. يدخل الطالب باسمه ورمزه ولا يرى إلا بياناته.</p>
     <input dir="ltr" readonly value="${esc(studentLink())}" onclick="this.select()">
     <div class="row" style="margin-top:10px"><button class="s" onclick="copyText(studentLink(),'تم نسخ الرابط')">نسخ الرابط</button></div></div>
-  <div class="card"><div class="row sp"><span class="mut">المزامنة تلقائية عند توفر الإنترنت</span><button class="s" onclick="trySync(true)">☁ رفع الآن</button></div></div>
+  <div class="card"><div class="row sp"><span class="mut">المزامنة تلقائية عند توفر الإنترنت</span><button class="s" onclick="trySync(true, true)">☁ مزامنة الآن</button></div></div>
   <div class="card"><h2>إضافة طلاب</h2><p class="mut">اسم في كل سطر. يُنشأ لكل طالب رمز من 4 أرقام.</p>
     <textarea id="newNames" placeholder="أحمد محمد&#10;خالد علي"></textarea>
     <div style="margin-top:12px"><button class="p" onclick="addStudents()">إضافة</button></div></div>
@@ -653,7 +683,7 @@ async function changePass() {
   } catch (e) { return toast('تعذّر تغيير كلمة السر في Firebase'); }
   D.passHash = await sha(n); D.fbPass = n; save(false); toast('تم تغيير كلمة السر'); render();
 }
-function startTeacher() { $('nav').style.display = ''; $('exitBtn').style.display = ''; tab = 'sessions'; render(); trySync(); }
+function startTeacher() { $('nav').style.display = ''; $('exitBtn').style.display = ''; tab = 'sessions'; render(); trySync(false, true); }
 function logout() {
   if (ROLE === 'teacher') pauseTimer(); else localStorage.removeItem(SKEY);
   localStorage.removeItem('tahil-role'); ROLE = ''; NAMES = null; loginScreen();

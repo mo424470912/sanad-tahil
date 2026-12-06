@@ -1,4 +1,4 @@
-const CACHE = 'tahil-v12';
+const CACHE = 'tahil-v13';
 const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './icon-180.png', './fonts/ruqaa-700.woff2', './fonts/ruqaa-latin-700.woff2', './fonts/tajawal-400.woff2', './fonts/tajawal-500.woff2', './fonts/tajawal-700.woff2', './fonts/tajawal-800.woff2', './fonts/tajawal-latin-400.woff2', './fonts/tajawal-latin-700.woff2'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));
