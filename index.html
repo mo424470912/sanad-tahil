@@ -84,6 +84,10 @@ nav button i{display:block;font-style:normal;font-size:22px}
 #timeUp{position:fixed;inset:0;z-index:50;background:rgba(10,30,28,.72);display:grid;place-items:center;animation:pop .3s ease}
 #timeUp>div{background:var(--card);border:3px solid var(--badt);border-radius:26px;padding:30px 36px;text-align:center;max-width:86vw}
 .tu-t{font-family:"Ruqaa","Tj",serif;font-weight:700;font-size:44px;color:var(--badt);line-height:1.5}.tu-n{font-size:20px;margin:6px 0 18px;color:var(--mut)}
+#ytov{position:fixed;inset:0;z-index:60;background:#000;display:flex;flex-direction:column}
+.ytbar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;color:#fff;background:#0c2724}.ytbar button{background:rgba(255,255,255,.15);color:#fff;border:0;padding:8px 14px;border-radius:12px}
+.ytbox{width:100%;aspect-ratio:16/9;max-height:60vh;background:#000}.ytbox iframe{width:100%;height:100%;border:0}
+.ytinfo{color:#fff;padding:18px 16px;font-size:17px;text-align:center}.ytbar2{height:8px;border-radius:99px;background:rgba(255,255,255,.2);overflow:hidden;margin:10px 0}.ytbar2>div{height:100%;background:#58f0a0;border-radius:99px}
 details summary{cursor:pointer;color:var(--g);font-weight:600;padding:8px 0}
 .hide{display:none}
 .seg{display:flex;background:#e6eded;border-radius:20px;padding:6px;margin:10px 0}
@@ -333,20 +337,31 @@ const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } 
 async function loadMyOpens(c) {
   try { const r = await fetch(DB() + '/opens/' + await studentKey(c.name, c.code) + '.json'); if (r.ok) c.opens = (await r.json()) || {}; } catch (e) { }
 }
-function myHwState(c, id) { const L = lsj(HWL, {})[c.name + '|' + c.code] || {}; return Object.assign({}, (c.opens || {})[id], L[id]); }
-async function hwPut(path, ts) { const r = await fetch(DB() + path + '.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ts) }); return r.ok || r.status === 401; } // 401 = مسجّل سابقًا
-async function flushHwQ() {
-  if (!navigator.onLine) return; const rest = [];
-  for (const it of lsj(HWQ, [])) { try { if (!(await hwPut(it.p, it.t))) rest.push(it); } catch (e) { rest.push(it); } }
-  localStorage.setItem(HWQ, JSON.stringify(rest));
+const myL = c => { const all = lsj(HWL, {}); return [all, all[c.name + '|' + c.code] = all[c.name + '|' + c.code] || {}]; };
+function myHwState(c, id) {
+  const sv = (c.opens || {})[id] || {}, lc = myL(c)[1][id] || {}, s = Object.assign({}, sv, lc);
+  s.p = Math.max(sv.p || 0, lc.p || 0); s.t = (lc.p || 0) >= (sv.p || 0) ? (lc.t || 0) : (sv.t || 0); s.seen = lc.seen || null; return s;
 }
+async function hwPut(path, ts) { const r = await fetch(DB() + path + '.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ts) }); return r.ok || r.status === 401; } // 401 = مسجّل سابقًا / أقل من المسجّل
+let flushing = false;
+async function flushHwQ() {
+  if (flushing || !navigator.onLine) return; flushing = true;
+  try {
+    let failed = false;
+    do {
+      for (const it of lsj(HWQ, [])) {
+        let ok = false; try { ok = await hwPut(it.p, it.t); } catch (e) { }
+        if (ok) localStorage.setItem(HWQ, JSON.stringify(lsj(HWQ, []).filter(x => !(x.p === it.p && x.t === it.t)))); else failed = true;
+      }
+    } while (!failed && lsj(HWQ, []).length);   // أُضيفت عناصر أثناء الإرسال
+  } finally { flushing = false; }
+}
+function qPut(path, val) { const q = lsj(HWQ, []).filter(i => i.p !== path); q.push({ p: path, t: val }); localStorage.setItem(HWQ, JSON.stringify(q)); flushHwQ(); }
+function hwLocal(id, patch) { const c = lsj(SKEY, null); if (!c) return; const [all, me] = myL(c); me[id] = Object.assign(me[id] || {}, patch); localStorage.setItem(HWL, JSON.stringify(all)); }
 async function hwMark(id, kind) {
-  const c = lsj(SKEY, null); if (!c) return;
-  const all = lsj(HWL, {}), me = all[c.name + '|' + c.code] = all[c.name + '|' + c.code] || {}; me[id] = me[id] || {};
-  if (!me[id][kind]) me[id][kind] = Date.now();
-  localStorage.setItem(HWL, JSON.stringify(all));
-  const key = await studentKey(c.name, c.code), q = lsj(HWQ, []); q.push({ p: `/opens/${key}/${id}/${kind}`, t: me[id][kind] });
-  localStorage.setItem(HWQ, JSON.stringify(q)); await flushHwQ();
+  const c = lsj(SKEY, null); if (!c) return; const [, me] = myL(c);
+  if (!(me[id] || {})[kind]) hwLocal(id, { [kind]: Date.now() });
+  qPut(`/opens/${await studentKey(c.name, c.code)}/${id}/${kind}`, (myL(c)[1][id] || {})[kind]);
 }
 function openHw(id) {
   const c = lsj(SKEY, null), h = ((c && c.data.hw) || []).find(x => x.id === id); if (!h) return;
@@ -354,14 +369,86 @@ function openHw(id) {
   hwMark(id, 'o').then(() => studentPage(lsj(SKEY, null)));
 }
 function doneHw(id) { hwMark(id, 'd').then(() => studentPage(lsj(SKEY, null))); }
+
+/* مشغّل يوتيوب داخل التطبيق مع تتبّع المشاهدة الفعلية */
+function ytId(u) {
+  try {
+    const x = new URL(u), h = x.hostname.replace(/^(www|m)\./, ''); let id = null;
+    if (h === 'youtu.be') id = x.pathname.slice(1).split('/')[0];
+    else if (/(^|\.)youtube(-nocookie)?\.com$/.test(h)) { if (x.pathname === '/watch') id = x.searchParams.get('v'); else { const m = x.pathname.match(/^\/(shorts|embed|live|v)\/([\w-]+)/); if (m) id = m[2]; } }
+    return id && /^[\w-]{6,20}$/.test(id) ? id : null;
+  } catch (e) { return null; }
+}
+const toRanges = a => { const r = []; let s = -1; for (let i = 0; i <= a.length; i++) { if (a[i]) { if (s < 0) s = i; } else if (s >= 0) { r.push([s, i - 1]); s = -1; } } return r; };
+const fromRanges = (r, n) => { const a = new Uint8Array(n + 2); (r || []).forEach(([x, y]) => { for (let i = x; i <= y && i < a.length; i++) a[i] = 1; }); return a; };
+let PL = null, ytLoad = null;
+function loadYT() {
+  if (window.YT && YT.Player) return Promise.resolve();
+  return ytLoad || (ytLoad = new Promise((res, rej) => {
+    const prev = window.onYouTubeIframeAPIReady; window.onYouTubeIframeAPIReady = () => { prev && prev(); res(); };
+    const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; s.onerror = () => { ytLoad = null; rej(); }; document.head.appendChild(s);
+    setTimeout(() => { if (!(window.YT && YT.Player)) { ytLoad = null; rej(); } }, 12000);
+  }));
+}
+function plInfo(msg) { const e = $('ytinfo'); if (e) e.innerHTML = msg; }
+function plFail(id, msg) { plInfo(`${msg}<div style="margin-top:12px"><button class="p" onclick="closePlayer(false);openHw('${id}')">فتح في يوتيوب</button></div>`); }
+async function playHw(id) {
+  const c = lsj(SKEY, null), h = ((c && c.data.hw) || []).find(x => x.id === id); if (!h) return;
+  const vid = ytId(h.url); if (!vid) return openHw(id);
+  closePlayer(false);
+  const o = document.createElement('div'); o.id = 'ytov';
+  o.innerHTML = `<div class="ytbar"><b>${esc(h.title)}</b><button onclick="closePlayer(true)">✕ إغلاق</button></div><div class="ytbox"><div id="ytp"></div></div><div class="ytinfo" id="ytinfo">جارٍ التحميل…</div>`;
+  document.body.appendChild(o); document.body.style.overflow = 'hidden';
+  const st = myHwState(c, id);
+  PL = { id, dur: 0, last: null, seen: null, ranges: st.seen || [], iv: null, ft: 0, pct: st.p || 0, key: await studentKey(c.name, c.code) };
+  try { await loadYT(); } catch (e) { return plFail(id, 'تعذّر تحميل المشغّل، تحقق من الإنترنت'); }
+  if (!PL || PL.id !== id) return;
+  PL.yt = new YT.Player('ytp', {
+    videoId: vid, width: '100%', height: '100%',
+    playerVars: { playsinline: 1, rel: 0, start: Math.max(0, Math.floor(st.t || 0) - 3) },
+    events: { onReady: plReady, onStateChange: plState, onError: () => plFail(id, 'هذا الفيديو لا يسمح بالتشغيل داخل التطبيق') }
+  });
+  hwMark(id, 'o');
+}
+function plReady() { plInfo('اضغط تشغيل. تُحتسب فقط الدقائق التي تشاهدها فعليًا.'); }
+function plState(e) {
+  if (!PL) return;
+  if (e.data === 1) { clearInterval(PL.iv); PL.iv = setInterval(plTick, 1000); plTick(); }
+  else { clearInterval(PL.iv); if (PL.dur) plFlush(); }
+}
+function plTick() {
+  const y = PL && PL.yt; if (!y || !y.getCurrentTime) return;
+  if (!PL.dur) { PL.dur = y.getDuration() || 0; if (!PL.dur) return; PL.seen = fromRanges(PL.ranges, Math.ceil(PL.dur)); qPut(`/opens/${PL.key}/${PL.id}/n`, Math.round(PL.dur)); }
+  const pos = y.getCurrentTime(), a = Math.floor(pos);
+  if (PL.last != null && pos >= PL.last - .1 && pos - PL.last <= 3) { for (let i = Math.floor(PL.last); i <= a; i++) PL.seen[i] = 1; } else PL.seen[a] = 1;
+  PL.last = pos; PL.pos = pos;
+  let n = 0; for (let i = 0; i < PL.seen.length; i++) n += PL.seen[i];
+  PL.pct = Math.min(100, Math.round(n * 100 / PL.dur));
+  plInfo(`نسبة مشاهدتك الفعلية: <b>${PL.pct}%</b><div class="ytbar2"><div style="width:${PL.pct}%"></div></div>`);
+  if (Date.now() - PL.ft > 15000) plFlush();
+}
+function plFlush() {
+  if (!PL || !PL.dur) return; PL.ft = Date.now();
+  const p = PL.pct, t = Math.floor(PL.pos || 0);
+  hwLocal(PL.id, { p, t, seen: toRanges(PL.seen) });
+  qPut(`/opens/${PL.key}/${PL.id}/p`, p); qPut(`/opens/${PL.key}/${PL.id}/t`, t);
+  if (p >= 90 && !PL.done) { PL.done = true; hwMark(PL.id, 'd'); }
+}
+function closePlayer(rerender) {
+  if (PL) { clearInterval(PL.iv); try { plFlush(); PL.yt && PL.yt.destroy && PL.yt.destroy(); } catch (e) { } PL = null; }
+  const o = $('ytov'); if (o) o.remove(); document.body.style.overflow = '';
+  if (rerender) studentPage(lsj(SKEY, null));
+}
+addEventListener('pagehide', () => { if (PL) plFlush(); });
 function hwStudentHtml(c) {
   const hws = [...(c.data.hw || [])].sort((a, b) => (b.at || 0) - (a.at || 0)); if (!hws.length) return '';
-  return `<div class="row" style="margin:6px 4px 10px"><h2 style="margin:0">الواجبات</h2><span class="badge">${hws.length}</span></div>` + hws.map(h => {
-    const s = myHwState(c, h.id);
-    return `<div class="card"><div class="row sp" style="flex-wrap:nowrap"><b style="font-size:19px">${esc(h.title)}</b>${s.d ? '<span class="tag st-p">✓✓ شاهدته</span>' : s.o ? '<span class="tag st-l">✓ فتحته</span>' : '<span class="tag st-a">جديد</span>'}</div>
+  return hws.map(h => {
+    const s = myHwState(c, h.id), yt = !!ytId(h.url), p = s.d ? Math.max(s.p, 90) : s.p;
+    return `<div class="card"><div class="row sp" style="flex-wrap:nowrap"><b style="font-size:19px">${esc(h.title)}</b>${s.d ? '<span class="tag st-p">✓✓ شاهدته</span>' : s.p > 0 ? `<span class="tag st-l">شاهدت ${s.p}%</span>` : s.o ? '<span class="tag st-l">✓ فتحته</span>' : '<span class="tag st-a">جديد</span>'}</div>
       ${h.note ? `<div class="note" style="margin-top:8px">${esc(h.note)}</div>` : ''}
       <div class="mut" style="margin:6px 0;font-size:13px">${h.at ? tfmt(h.at) : ''}${s.o ? ' · فتحته: ' + tfmt(s.o) : ''}</div>
-      <div class="row"><button class="p s" onclick="openHw('${esc(h.id)}')">▶ فتح الفيديو</button>${s.o && !s.d ? `<button class="s" onclick="doneHw('${esc(h.id)}')">✓ أنهيت المشاهدة</button>` : ''}</div></div>`;
+      ${yt && p > 0 ? `<div class="ytbar2" style="background:var(--in)"><div style="width:${p}%"></div></div>` : ''}
+      <div class="row">${yt ? `<button class="p s" onclick="playHw('${esc(h.id)}')">▶ ${s.t > 10 && !s.d ? 'تابع المشاهدة' : 'مشاهدة الفيديو'}</button>` : `<button class="p s" onclick="openHw('${esc(h.id)}')">▶ فتح الفيديو</button>`}${!yt && s.o && !s.d ? `<button class="s" onclick="doneHw('${esc(h.id)}')">✓ أنهيت المشاهدة</button>` : ''}</div></div>`;
   }).join('');
 }
 
@@ -407,19 +494,19 @@ function vHw() {
     <label>إرسال إلى</label><div class="seg"><button class="${f.to === 'all' ? 'on' : ''}" onclick="hwForm.to='all';render()">كل الطلاب</button><button class="${f.to !== 'all' ? 'on' : ''}" onclick="hwForm.to='sel';render()">طلاب محدّدين</button></div>
     ${f.to !== 'all' ? (sts.length ? sts.map(s => `<label class="row" style="margin:10px 0 0;color:var(--tx)"><input type="checkbox" style="width:22px;height:22px" ${f.sel[s.id] ? 'checked' : ''} onchange="hwForm.sel['${s.id}']=this.checked"> ${esc(s.name)}</label>`).join('') : '<p class="mut">أضف طلابًا أولًا.</p>') : ''}
     <div style="margin-top:14px"><button class="p" style="width:100%" onclick="addHw()">إرسال الواجب</button></div>
-    <p class="mut" style="font-size:13px">يظهر الواجب في صفحة الطالب. ويُسجَّل «فتح» الواجب فقط إذا فتح الطالب الرابط من داخل التطبيق.</p></div>
+    <p class="mut" style="font-size:13px">يظهر الواجب في صفحة الطالب. ويُسجَّل الفتح ونسبة المشاهدة فقط إذا شاهد الطالب من داخل التطبيق (فيديوهات يوتيوب تُشغَّل داخله مع تتبّع المشاهدة الفعلية).</p></div>
     <div class="row sp" style="margin:6px 4px 10px"><h2 style="margin:0">الواجبات المرسلة</h2><button class="s wb" onclick="refreshOpens(true)">↻ تحديث</button></div>
     ${hwAt ? `<div class="mut" style="margin:-4px 4px 10px;font-size:13px">آخر تحديث: ${tfmt(hwAt)}</div>` : ''}`;
   if (!hws.length) h += `<div class="card"><p class="mut">لا توجد واجبات بعد.</p></div>`;
   for (const w of hws) {
-    const tg = hwTargets(w), op = tg.filter(s => hwState(w, s).o).length, dn = tg.filter(s => hwState(w, s).d).length, pc = tg.length ? Math.round(op * 100 / tg.length) : 0;
+    const tg = hwTargets(w), op = tg.filter(s => hwState(w, s).o).length, dn = tg.filter(s => hwState(w, s).d).length, pc = tg.length ? Math.round(op * 100 / tg.length) : 0, avg = tg.length ? Math.round(tg.reduce((a, s) => a + (hwState(w, s).d ? Math.max(90, hwState(w, s).p || 0) : (hwState(w, s).p || 0)), 0) / tg.length) : 0;
     h += `<div class="card"><div class="row sp" style="flex-wrap:nowrap;align-items:flex-start"><b style="font-size:19px">${esc(w.title)}</b><span class="mut" style="font-size:12px;white-space:nowrap">${w.at ? tfmt(w.at) : ''}</span></div>
       <a href="${esc(w.url)}" target="_blank" rel="noopener" dir="ltr" class="mut" style="display:block;word-break:break-all;margin:4px 0">${esc(hostOf(w.url))} ↗</a>
       ${w.note ? `<div class="note">${esc(w.note)}</div>` : ''}
-      <div class="row" style="gap:8px;margin-top:10px"><span class="tag st-p">فتحوه ${op}</span><span class="tag st-a">لم يفتحوه ${tg.length - op}</span><span class="tag st-e">أنهوا ${dn}</span><span class="mut" style="font-size:13px">${w.to === 'all' ? 'للجميع' : 'لـ ' + tg.length}</span></div>
+      <div class="row" style="gap:8px;margin-top:10px"><span class="tag st-p">فتحوه ${op}</span><span class="tag st-a">لم يفتحوه ${tg.length - op}</span><span class="tag st-e">أنهوا ${dn}</span><span class="mut" style="font-size:13px">${w.to === 'all' ? 'للجميع' : 'لـ ' + tg.length} · متوسط المشاهدة ${avg}%</span></div>
       <div style="height:8px;border-radius:99px;background:var(--in);overflow:hidden;margin:12px 0"><div style="height:100%;width:${pc}%;background:var(--g)"></div></div>
       <details><summary>حالة كل طالب</summary>${tg.map(s => { const x = hwState(w, s);
-        return `<div class="row sp" style="padding:8px 0;border-bottom:1px solid var(--ln)"><span>${esc(s.name)}</span>${x.d ? `<span class="tag st-p">✓✓ ${tfmt(x.d)}</span>` : x.o ? `<span class="tag st-l">✓ ${tfmt(x.o)}</span>` : '<span class="tag st-a">لم يفتح</span>'}</div>`; }).join('') || '<p class="mut">لا يوجد طلاب.</p>'}</details>
+        return `<div class="row sp" style="padding:8px 0;border-bottom:1px solid var(--ln)"><span>${esc(s.name)}</span>${x.d ? `<span class="tag st-p">✓✓ أنهى${x.p ? ' · ' + x.p + '%' : ''}</span>` : x.p > 0 ? `<span class="tag st-l">شاهد ${x.p}%${x.t ? ' · وصل ' + mmss(x.t) + (x.n ? ' من ' + mmss(x.n) : '') : ''}</span>` : x.o ? `<span class="tag st-l">✓ فتح · ${tfmt(x.o)}</span>` : '<span class="tag st-a">لم يفتح</span>'}</div>`; }).join('') || '<p class="mut">لا يوجد طلاب.</p>'}</details>
       <div class="row sp" style="margin-top:10px"><button class="s" onclick="copyNotOpened('${w.id}')">نسخ أسماء من لم يفتح</button><button class="lnk" onclick="delHw('${w.id}')">${IC.trash} حذف</button></div></div>`;
   }
   return h;
@@ -773,6 +860,7 @@ async function changePass() {
 }
 function startTeacher() { $('nav').style.display = ''; $('exitBtn').style.display = ''; tab = 'sessions'; render(); trySync(false, true); }
 function logout() {
+  stTab = 'att';
   if (ROLE === 'teacher') pauseTimer(); else localStorage.removeItem(SKEY);
   localStorage.removeItem('tahil-role'); ROLE = ''; NAMES = null; loginScreen();
 }
@@ -802,19 +890,22 @@ async function studentRefresh(c) {
   flushHwQ();
   return c;
 }
+let stTab = 'att';
+function stGo(x) { stTab = x; studentPage(lsj(SKEY, null)); scrollTo(0, 0); }
 function studentPage(c) {
-  $('nav').style.display = 'none';
+  const hwl = c.data.hw || [], pend = hwl.filter(h => !myHwState(c, h.id).d).length;
+  $('nav').style.display = '';
+  $('nav').innerHTML = `<button class="${stTab === 'att' ? 'on' : ''}" onclick="stGo('att')"><i>📅</i>الحضور</button><button class="${stTab === 'hw' ? 'on' : ''}" onclick="stGo('hw')"><i>📝</i>الواجبات${pend ? ` <span class="badge" style="background:var(--badt);color:#fff">${pend}</span>` : ''}</button>`;
   const d = c.data, cn = d.counts || { p: 0, a: 0, l: 0, e: 0 };
   d.counts = cn; curReport = d;
   $('hCourse').textContent = d.course || ''; $('hTeacher').textContent = d.teacher ? 'المعلّم: ' + d.teacher : '';
   $('net').textContent = navigator.onLine ? '● متصل' : '○ بدون إنترنت'; $('syncSt').textContent = '';
   const bx = (k, bg, col) => `<div class="stat" style="background:${bg};color:${col}"><b>${cn[k]}</b>${ST[k]}</div>`;
   const ss = [...(d.sessions || [])].sort((a, b) => b.date.localeCompare(a.date));
-  $('app').innerHTML = `<div class="card"><div class="pct" style="background:conic-gradient(#115e59 ${d.pct * 3.6}deg,#d9e2e0 0)"><div>${d.pct}%</div></div>
+  const main = `<div class="card"><div class="pct" style="background:conic-gradient(#115e59 ${d.pct * 3.6}deg,#d9e2e0 0)"><div>${d.pct}%</div></div>
     <p class="mut" style="text-align:center;margin:4px 0">نسبة الحضور</p><h2 style="font-size:24px">${esc(d.name)}</h2>
     <div class="stats">${bx('p', 'var(--ok)', 'var(--okt)')}${bx('a', 'var(--bad)', 'var(--badt)')}${bx('l', 'var(--late)', 'var(--latet)')}${bx('e', 'var(--exc)', 'var(--exct)')}</div>
     <div class="row"><button class="p s" onclick="printReport()">⬇ تصدير PDF</button><button class="s" onclick="studentSync()">↻ تحديث</button></div></div>
-    ${hwStudentHtml(c)}
     <div class="row" style="margin:6px 4px 10px"><h2 style="margin:0">جلسات الدورة</h2><span class="badge">${ss.length}</span></div>
     ${ss.map(s => { const p = dparts(s.date);
       return `<div class="card"><div class="sess"><div class="date"><b>${p.d}</b><span>${p.m}</span></div><div class="grow">
@@ -822,6 +913,7 @@ function studentPage(c) {
         ${s.note ? `<div class="note"><b>ملاحظة المعلّم</b><br>${esc(s.note)}</div>` : ''}
         ${s.notes ? `<div class="mut">ملاحظات الجلسة: ${esc(s.notes)}</div>` : ''}
         ${s.read ? `<div class="mut">وقت قراءتك: ${mmss(s.read)}</div>` : ''}</div></div></div>`; }).join('')}`;
+  $('app').innerHTML = stTab === 'hw' ? `<div class="row sp" style="margin:2px 4px 12px"><h2 style="margin:0">الواجبات</h2><button class="s wb" onclick="studentSync()">↻ تحديث</button></div>` + (hwl.length ? hwStudentHtml(c) : '<div class="card"><p class="mut">لا توجد واجبات حاليًا.</p></div>') : main;
 }
 async function studentSync() {
   if (!navigator.onLine) return toast('لا يوجد اتصال، تُعرض آخر بيانات محفوظة');
